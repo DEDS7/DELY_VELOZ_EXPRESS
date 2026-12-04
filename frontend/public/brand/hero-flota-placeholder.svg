@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" fill="none">
+  <rect width="640" height="320" rx="16" fill="#111827"/>
+  <rect x="0" y="292" width="640" height="28" fill="#FACC15"/>
+  <circle cx="520" cy="90" r="56" fill="#DC2626" fill-opacity="0.18"/>
+  <text x="40" y="135" font-family="Arial, sans-serif" font-weight="900" font-size="28" fill="#FACC15">FLOTA MOTORIZADA Y UNIDADES</text>
+  <text x="40" y="170" font-family="Arial, sans-serif" font-weight="600" font-size="16" fill="#E5E7EB">Juliaca (4 Sectores) • Azángaro • Lampa</text>
+  <text x="40" y="210" font-family="monospace" font-size="13" fill="#9CA3AF">Reemplazar: /public/brand/hero-flota-placeholder.svg</text>
+</svg>

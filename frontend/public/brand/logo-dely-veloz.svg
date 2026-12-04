@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64" fill="none">
+  <rect width="64" height="64" rx="12" fill="#FACC15"/>
+  <text x="14" y="42" font-family="Arial, sans-serif" font-weight="900" font-size="28" fill="#111827">DV</text>
+  <circle cx="52" cy="52" r="9" fill="#DC2626"/>
+  <text x="76" y="30" font-family="Arial, sans-serif" font-weight="900" font-size="18" fill="#111827">DELY VELOZ</text>
+  <text x="76" y="48" font-family="Arial, sans-serif" font-weight="800" font-size="13" fill="#EAB308">EXPRESS S.A.C.</text>
+</svg>
