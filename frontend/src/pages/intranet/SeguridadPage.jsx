@@ -83,14 +83,6 @@ export default function SeguridadPage() {
     setPersonalizado(true);
   };
 
-  const toggleSedeAutorizada = (sede) => {
-    setForm((prev) => {
-      const exists = prev.sedes_autorizadas.includes(sede);
-      const next = exists ? prev.sedes_autorizadas.filter((s) => s !== sede) : [...prev.sedes_autorizadas, sede];
-      return { ...prev, sedes_autorizadas: next.length > 0 ? next : [prev.sede_asignada] };
-    });
-  };
-
   const aplicarPlantillaRol = (rolObj) => {
     setForm((prev) => ({ ...prev, rol: rolObj.rol_base }));
     if (Array.isArray(rolObj.permisos)) {
@@ -290,7 +282,9 @@ export default function SeguridadPage() {
                 <label className="block font-bold mb-1">Sede Principal</label>
                 <select
                   value={form.sede_asignada}
-                  onChange={(e) => setForm({ ...form, sede_asignada: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, sede_asignada: e.target.value, sedes_autorizadas: [e.target.value] })
+                  }
                   className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-2 bg-white dark:bg-zinc-900 font-bold"
                 >
                   {SEDES.map((s) => (

@@ -26,34 +26,14 @@ const SEDE_LABELS = {
   LAMPA: 'Lampa',
 };
 
-export default function IntranetLayout() {
-  const { user, logout, sedeActiva, setSedeActiva, sedesDisponibles, tienePermiso } = useAuth();
-  const { darkMode, toggleDarkMode } = useTheme();
-  const navigate = useNavigate();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  const menuItems = [
-    { to: '/intranet/dashboard', label: 'Dashboard Gerencial', icon: LayoutDashboard, modulo: 'DASHBOARD' },
-    { to: '/intranet/recepcion', label: 'Atención y Recepción', icon: ClipboardCheck, modulo: 'ALMACEN' },
-    { to: '/intranet/almacen', label: 'Almacén y Escáner', icon: PackageCheck, modulo: 'ALMACEN' },
-    { to: '/intranet/comercial', label: 'Comercial y Convenios', icon: Store, modulo: 'COMERCIAL' },
-    { to: '/intranet/operaciones', label: 'Operaciones y Flota', icon: Truck, modulo: 'OPERACIONES' },
-    { to: '/intranet/finanzas', label: 'Caja y Liquidaciones', icon: Wallet, modulo: 'FINANZAS' },
-    { to: '/intranet/seguridad', label: 'Seguridad y Accesos', icon: ShieldCheck, modulo: 'SEGURIDAD' },
-  ];
-
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
-
-  const SidebarContent = () => (
+function SidebarContent({ menuItems, tienePermiso, user, onLogout, onCloseMobile }) {
+  return (
     <div className="flex flex-col justify-between h-full">
       <div>
         <div className="p-5 border-b border-zinc-800 flex items-center justify-between">
           <BrandLogo lightText />
           <button
-            onClick={() => setSidebarOpen(false)}
+            onClick={onCloseMobile}
             className="lg:hidden text-zinc-400 hover:text-white p-1"
             aria-label="Cerrar menú"
           >
@@ -69,7 +49,7 @@ export default function IntranetLayout() {
               <NavLink
                 key={item.to}
                 to={item.to}
-                onClick={() => setSidebarOpen(false)}
+                onClick={onCloseMobile}
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition ${
                     isActive
@@ -97,7 +77,7 @@ export default function IntranetLayout() {
           </div>
         </div>
         <button
-          onClick={handleLogout}
+          onClick={onLogout}
           className="w-full flex items-center justify-center gap-2 bg-[#DC2626] hover:bg-red-700 text-white py-2.5 rounded-lg text-xs font-bold cursor-pointer transition"
         >
           <LogOut className="w-4 h-4" />
@@ -106,12 +86,40 @@ export default function IntranetLayout() {
       </div>
     </div>
   );
+}
+
+export default function IntranetLayout() {
+  const { user, logout, sedeActiva, setSedeActiva, sedesDisponibles, tienePermiso } = useAuth();
+  const { darkMode, toggleDarkMode } = useTheme();
+  const navigate = useNavigate();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const menuItems = [
+    { to: '/intranet/dashboard', label: 'Dashboard Gerencial', icon: LayoutDashboard, modulo: 'DASHBOARD' },
+    { to: '/intranet/recepcion', label: 'Atención y Recepción', icon: ClipboardCheck, modulo: 'ALMACEN' },
+    { to: '/intranet/almacen', label: 'Almacén y Escáner', icon: PackageCheck, modulo: 'ALMACEN' },
+    { to: '/intranet/comercial', label: 'Comercial y Convenios', icon: Store, modulo: 'COMERCIAL' },
+    { to: '/intranet/operaciones', label: 'Operaciones y Flota', icon: Truck, modulo: 'OPERACIONES' },
+    { to: '/intranet/finanzas', label: 'Caja y Liquidaciones', icon: Wallet, modulo: 'FINANZAS' },
+    { to: '/intranet/seguridad', label: 'Seguridad y Accesos', icon: ShieldCheck, modulo: 'SEGURIDAD' },
+  ];
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
 
   return (
     <div className="min-h-screen flex bg-[#F4F5F7] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 bg-[#111827] text-white flex-col shrink-0 border-r border-zinc-800">
-        <SidebarContent />
+        <SidebarContent
+          menuItems={menuItems}
+          tienePermiso={tienePermiso}
+          user={user}
+          onLogout={handleLogout}
+          onCloseMobile={() => setSidebarOpen(false)}
+        />
       </aside>
 
       {/* Mobile Drawer */}
@@ -119,7 +127,13 @@ export default function IntranetLayout() {
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/60" onClick={() => setSidebarOpen(false)} />
           <aside className="relative w-64 max-w-[80vw] bg-[#111827] text-white h-full z-10 shadow-2xl">
-            <SidebarContent />
+            <SidebarContent
+              menuItems={menuItems}
+              tienePermiso={tienePermiso}
+              user={user}
+              onLogout={handleLogout}
+              onCloseMobile={() => setSidebarOpen(false)}
+            />
           </aside>
         </div>
       )}

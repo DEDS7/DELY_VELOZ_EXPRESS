@@ -120,7 +120,20 @@ async function me(req, res, next) {
        WHERE id_usuario = ?`,
       [req.user.id_usuario]
     );
-    return res.json({ ok: true, user: req.user, permisos });
+
+    let convenio = null;
+    if (req.user.rol === 'CONVENIO' || req.user.rol === 'CORPORATIVO') {
+      const [convRows] = await pool.query(
+        `SELECT id_convenio, ruc, razon_social, nombre_comercial, categoria_tarifa, maneja_stock_almacen
+         FROM convenios
+         WHERE id_usuario = ? AND activo = 1
+         LIMIT 1`,
+        [req.user.id_usuario]
+      );
+      convenio = convRows[0] || null;
+    }
+
+    return res.json({ ok: true, user: req.user, permisos, convenio });
   } catch (error) {
     next(error);
   }

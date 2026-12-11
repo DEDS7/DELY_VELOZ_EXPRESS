@@ -57,6 +57,7 @@ async function consultarDocumento(tipo, numero) {
       Authorization: `Bearer ${apiToken}`,
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!response.ok) {

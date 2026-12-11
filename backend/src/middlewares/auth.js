@@ -12,7 +12,7 @@ async function verifyToken(req, res, next) {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     const [rows] = await pool.query(
-      `SELECT id_usuario, nombre_completo, email, rol, modalidad_flota, sede_asignada, sedes_autorizadas, activo
+      `SELECT id_usuario, nombre_completo, telefono, email, rol, modalidad_flota, sede_asignada, sedes_autorizadas, activo
        FROM usuarios
        WHERE id_usuario = ? AND activo = 1
        LIMIT 1`,

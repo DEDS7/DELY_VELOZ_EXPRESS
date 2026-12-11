@@ -3,7 +3,7 @@
 
 @layer base {
   body {
-    @apply bg-[#F4F5F7] text-zinc-900 antialiased transition-colors duration-150;
+    @apply bg-[#F8FAFC] text-zinc-900 antialiased transition-colors duration-150;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
