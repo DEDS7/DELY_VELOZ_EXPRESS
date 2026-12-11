@@ -14,10 +14,16 @@ const {
   actualizarGps,
   registrarLlamada,
   cerrarPedidoCampo,
+  obtenerHistorialPedido,
+  cambiarEstadoPedido,
+  streamEventos,
 } = require('../controllers/operacionesController');
 const { verifyToken } = require('../middlewares/auth');
 
+router.get('/eventos', streamEventos);
 router.get('/rutas', verifyToken, listarRutas);
+router.get('/pedido-historial/:id_encomienda', verifyToken, obtenerHistorialPedido);
+router.post('/cambiar-estado', verifyToken, cambiarEstadoPedido);
 router.post('/asignar', verifyToken, asignarRuta);
 router.post('/asignar-masivo', verifyToken, asignarMasivo);
 router.post('/ajustar-ruta', verifyToken, ajustarRutaCaliente);

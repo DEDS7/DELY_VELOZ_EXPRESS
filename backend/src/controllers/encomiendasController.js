@@ -1,5 +1,6 @@
 ﻿const { pool } = require('../config/db');
 const { obtenerTarifa, reservarStockConvenio, liberarStockReservado } = require('../services/tarifaStockService');
+const { emitirActualizacion } = require('../services/realtimeBus');
 
 function generarCodigoInterno() {
   const rand = Math.floor(100000 + Math.random() * 900000);
@@ -384,7 +385,7 @@ async function anularEncomienda(req, res, next) {
     await conn.query(`UPDATE encomiendas SET estado_actual = ? WHERE id_encomienda = ?`, [estadoValido, id]);
     await liberarStockReservado(conn, id);
     await conn.commit();
-
+    emitirActualizacion({ tipo: 'ENCOMIENDA_ANULADA', id_encomienda: Number(id), estado: estadoValido });
     return res.json({ ok: true, message: `Pedido marcado como ${estadoValido} y stock liberado` });
   } catch (error) {
     await conn.rollback();
@@ -457,6 +458,7 @@ async function escanearEtapa(req, res, next) {
     ]);
 
     await conn.commit();
+    emitirActualizacion({ tipo: 'ESCANEO_ETAPA', id_encomienda: enc.id_encomienda, etapa, estado: nuevoEstado });
     return res.json({
       ok: true,
       codigo_interno: enc.codigo_interno,
