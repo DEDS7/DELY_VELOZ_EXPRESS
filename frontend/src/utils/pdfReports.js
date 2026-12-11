@@ -23,6 +23,27 @@ async function generarQrDataUrl(texto) {
   });
 }
 
+function dibujarLogoDely(doc, x, y, size = 16) {
+  doc.setFillColor(250, 204, 21);
+  doc.roundedRect(x, y, size, size, 2, 2, 'F');
+  doc.setTextColor(17, 24, 39);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(size * 0.75);
+  doc.text('DV', x + size / 2, y + size * 0.68, { align: 'center' });
+  doc.setFillColor(220, 38, 38);
+  doc.circle(x + size, y + size, size * 0.14, 'F');
+}
+
+function dibujarLogoConvenio(doc, nombre, xRight, y, size = 16) {
+  const iniciales = String(nombre || 'CV').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9 ]/g, '').trim().slice(0, 2).toUpperCase() || 'CV';
+  const x = xRight - size;
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(x, y, size, size, 2, 2, 'F');
+  doc.setTextColor(17, 24, 39);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(size * 0.7);
+  doc.text(iniciales, x + size / 2, y + size * 0.67, { align: 'center' });
+}
 async function imageUrlToBase64(url) {
   try {
     const apiBase = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/api$/, '');
@@ -150,23 +171,28 @@ export function generarPdfEstandarConvenio({ convenio, pedidos = [], fechaDesde,
   doc.setTextColor(250, 204, 21);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('DELY VELOZ EXPRESS', 14, 12);
+  dibujarLogoDely(doc, 10, 5, 16);
+  doc.setTextColor(250, 204, 21);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text('DELY VELOZ EXPRESS', 30, 12);
 
   doc.setTextColor(229, 231, 235);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text('Distribuidora & Servicios Delivery Dely Veloz S.A.C. • RUC 20606383291', 14, 17.5);
-  doc.text('Pj. Militar 720, San Miguel, Juliaca • Cobertura: Juliaca, Azángaro y Lampa', 14, 22);
+  doc.text('Distribuidora & Servicios Delivery Dely Veloz S.A.C. • RUC 20606383291', 30, 17.5);
+  doc.text('Pj. Militar 720, San Miguel, Juliaca • Cobertura: Juliaca, Azángaro y Lampa', 30, 22);
 
   const nombreConv = convenio?.nombre_comercial || convenio?.razon_social || 'CONVENIO CORPORATIVO';
+  dibujarLogoConvenio(doc, nombreConv, 198, 6, 16);
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text(nombreConv.slice(0, 32), 196, 12, { align: 'right' });
+  doc.text(nombreConv.slice(0, 32), 176, 12, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  if (convenio?.ruc) doc.text(`RUC: ${convenio.ruc}`, 196, 17.5, { align: 'right' });
-  doc.text(`Reporte Estándar • ${new Date().toLocaleDateString('es-PE')}`, 196, 22, { align: 'right' });
+  if (convenio?.ruc) doc.text(`RUC: ${convenio.ruc}`, 176, 17.5, { align: 'right' });
+  doc.text(`Reporte Estándar • ${new Date().toLocaleDateString('es-PE')}`, 176, 22, { align: 'right' });
 
   // Resumen ejecutivo
   const totalPedidos = pedidos.length;
@@ -219,23 +245,28 @@ export async function generarPdfSuperDetalladoConvenio({ convenio, pedidos = [],
   doc.setTextColor(250, 204, 21);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('DELY VELOZ EXPRESS', 14, 12);
+  dibujarLogoDely(doc, 10, 5, 16);
+  doc.setTextColor(250, 204, 21);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text('DELY VELOZ EXPRESS', 30, 12);
 
   doc.setTextColor(229, 231, 235);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text('Auditoría Logística Súper Detallada (Escaneos, Llamadas, Incidencias y Fotos GPS)', 14, 17.5);
-  doc.text('Juliaca / San Miguel • Azángaro • Lampa', 14, 22);
+  doc.text('Auditoría Logística Súper Detallada (Escaneos, Llamadas, Incidencias y Fotos GPS)', 30, 17.5);
+  doc.text('Juliaca / San Miguel • Azángaro • Lampa', 30, 22);
 
   const nombreConv = convenio?.nombre_comercial || convenio?.razon_social || 'CONVENIO CORPORATIVO';
+  dibujarLogoConvenio(doc, nombreConv, 198, 6, 16);
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text(nombreConv.slice(0, 32), 196, 12, { align: 'right' });
+  doc.text(nombreConv.slice(0, 32), 176, 12, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  if (convenio?.ruc) doc.text(`RUC: ${convenio.ruc}`, 196, 17.5, { align: 'right' });
-  doc.text(`Generado: ${new Date().toLocaleString('es-PE')}`, 196, 22, { align: 'right' });
+  if (convenio?.ruc) doc.text(`RUC: ${convenio.ruc}`, 176, 17.5, { align: 'right' });
+  doc.text(`Generado: ${new Date().toLocaleString('es-PE')}`, 176, 22, { align: 'right' });
 
   let y = 36;
   const rango = fechaDesde || fechaHasta ? `${fechaDesde || '...'} al ${fechaHasta || 'Hoy'}` : 'Histórico reciente';
@@ -366,3 +397,4 @@ export async function generarPdfSuperDetalladoConvenio({ convenio, pedidos = [],
 
   doc.save(`Reporte_SuperDetallado_${nombreConv.replace(/\s+/g, '_')}.pdf`);
 }
+
