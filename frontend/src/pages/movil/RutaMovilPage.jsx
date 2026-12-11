@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Phone,
   Camera,
@@ -13,10 +13,13 @@ import {
   Truck,
   CheckCircle2,
   XCircle,
+  ScanBarcode,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import useRealtimeSync from '../../hooks/useRealtimeSync';
+import CamaraScannerModal from '../../components/CamaraScannerModal';
 import api from '../../api/axios';
 
 export default function RutaMovilPage() {
@@ -34,12 +37,26 @@ export default function RutaMovilPage() {
   const [coords, setCoords] = useState({ lat: null, lng: null });
 
   const [cierreActivo, setCierreActivo] = useState(null);
+  const [camaraAbierta, setCamaraAbierta] = useState(false);
+  const [scanMsg, setScanMsg] = useState(null);
+  const [codigoDestacado, setCodigoDestacado] = useState('');
   const [tipoCierre, setTipoCierre] = useState('ENTREGA_EXITOSA');
   const [motivo, setMotivo] = useState('');
   const [metodoPago, setMetodoPago] = useState('EFECTIVO');
   const [codigoDigital, setCodigoDigital] = useState('');
   const [foto1, setFoto1] = useState(null);
   const [foto2, setFoto2] = useState(null);
+
+  const foto1Preview = useMemo(() => (foto1 ? URL.createObjectURL(foto1) : null), [foto1]);
+  const foto2Preview = useMemo(() => (foto2 ? URL.createObjectURL(foto2) : null), [foto2]);
+
+  useEffect(() => () => {
+    if (foto1Preview) URL.revokeObjectURL(foto1Preview);
+  }, [foto1Preview]);
+
+  useEffect(() => () => {
+    if (foto2Preview) URL.revokeObjectURL(foto2Preview);
+  }, [foto2Preview]);
 
   const [gastoForm, setGastoForm] = useState({
     concepto: 'COMBUSTIBLE',
@@ -48,11 +65,13 @@ export default function RutaMovilPage() {
   });
   const [fotoGasto, setFotoGasto] = useState(null);
 
-  const cargarTodo = () => {
+  const cargarTodo = useCallback(() => {
     api.get('/operaciones/mi-ruta').then(({ data }) => data.ok && setPedidos(data.pedidos)).catch(() => {});
     api.get('/operaciones/mi-historial').then(({ data }) => data.ok && setHistorial(data.historial)).catch(() => {});
     api.get('/operaciones/mi-resumen').then(({ data }) => data.ok && setResumen(data.resumen)).catch(() => {});
-  };
+  }, []);
+
+  useRealtimeSync(cargarTodo, 7000);
 
   const iniciarGps = () => {
     if (!navigator.geolocation) {
@@ -168,6 +187,49 @@ export default function RutaMovilPage() {
   const entregados = historial.filter((h) => h.estado_asignacion === 'COMPLETADA');
   const motivados = historial.filter((h) => h.estado_asignacion === 'FALLIDA');
 
+  const handleScanMovil = async (codigo) => {
+    const limpio = String(codigo || '').trim();
+    if (!limpio) return;
+    const match = pedidos.find(
+      (p) =>
+        String(p.codigo_interno || '').toUpperCase() === limpio.toUpperCase() ||
+        String(p.codigo_externo || '').toUpperCase() === limpio.toUpperCase()
+    );
+
+    if (match) {
+      setFiltroRuta('PENDIENTES');
+      setCodigoDestacado(match.codigo_interno);
+      if (match.estado_actual === 'ASIGNADO_RUTA') {
+        try {
+          const { data } = await api.post('/encomiendas/escanear', {
+            codigo: match.codigo_interno,
+            etapa: 'SALIDA_RUTA',
+            sede_operacion: match.sede_destino || user?.sede_asignada || 'JULIACA',
+          });
+          setScanMsg({ ok: true, texto: `${data.codigo_interno}: Confirmado en ruta (${data.nuevo_estado})` });
+          cargarTodo();
+        } catch (err) {
+          setScanMsg({ ok: false, texto: err.response?.data?.message || `${match.codigo_interno} ubicado en tu ruta.` });
+        }
+      } else {
+        setScanMsg({ ok: true, texto: `Paquete ${match.codigo_interno} ubicado en tu ruta (${match.destinatario_nombre}).` });
+      }
+      return;
+    }
+
+    try {
+      const { data } = await api.post('/encomiendas/escanear', {
+        codigo: limpio,
+        etapa: 'SALIDA_RUTA',
+        sede_operacion: user?.sede_asignada && user.sede_asignada !== 'TODAS' ? user.sede_asignada : 'JULIACA',
+      });
+      setScanMsg({ ok: true, texto: `${data.codigo_interno}: ${data.message} → ${data.nuevo_estado}` });
+      cargarTodo();
+    } catch (err) {
+      setScanMsg({ ok: false, texto: err.response?.data?.message || `No se encontró ${limpio} o etapa inválida.` });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F5F7] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 pb-20 max-w-md mx-auto shadow-2xl border-x border-zinc-200 dark:border-zinc-800">
       <header className="bg-[#111827] text-white p-4 flex items-center justify-between sticky top-0 z-30 border-b border-zinc-800">
@@ -225,6 +287,30 @@ export default function RutaMovilPage() {
       <main className="p-4 space-y-4">
         {tab === 'ruta' && (
           <>
+            <button
+              type="button"
+              onClick={() => {
+                setScanMsg(null);
+                setCamaraAbierta(true);
+              }}
+              className="w-full py-3 rounded-xl bg-[#111827] hover:bg-zinc-800 text-[#FACC15] font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition"
+            >
+              <ScanBarcode className="w-4 h-4" />
+              Escanear Paquete con Cámara (QR / Barras)
+            </button>
+
+            {scanMsg ? (
+              <div
+                className={`p-3 rounded-xl text-xs font-bold border ${
+                  scanMsg.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-red-50 dark:bg-red-950/60 border-red-300 text-[#DC2626] dark:text-red-300'
+                }`}
+              >
+                {scanMsg.texto}
+              </div>
+            ) : null}
+
             {/* Contadores / Pestañas tocables: Pendientes, Entregados, Motivados */}
             <div className="grid grid-cols-3 gap-2 text-center text-xs">
               <button
@@ -277,7 +363,11 @@ export default function RutaMovilPage() {
                     return (
                       <div
                         key={p.id_ruta}
-                        className="bg-white dark:bg-[#111827] rounded-2xl p-4 border border-zinc-200 dark:border-zinc-800 shadow-sm space-y-3"
+                        className={`bg-white dark:bg-[#111827] rounded-2xl p-4 border shadow-sm space-y-3 ${
+                          codigoDestacado === p.codigo_interno
+                            ? 'border-[#FACC15] ring-2 ring-[#FACC15]'
+                            : 'border-zinc-200 dark:border-zinc-800'
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -544,30 +634,62 @@ export default function RutaMovilPage() {
               </div>
             )}
 
-            <div className="space-y-2">
-              <label className="block font-bold">
-                Foto 1 (Fachada / Paquete) *
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  required
-                  onChange={(e) => setFoto1(e.target.files?.[0] || null)}
-                  className="mt-1 block w-full"
-                />
-              </label>
-              <label className="block font-bold">
-                Foto 2 (Entrega / Cargo / Evidencia) *
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  required
-                  onChange={(e) => setFoto2(e.target.files?.[0] || null)}
-                  className="mt-1 block w-full"
-                />
-              </label>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { id: 'foto-1', label: 'Foto 1: Paquete / Entrega', file: foto1, preview: foto1Preview, onChange: setFoto1 },
+                { id: 'foto-2', label: 'Foto 2: Fachada / Lugar', file: foto2, preview: foto2Preview, onChange: setFoto2 },
+              ].map((item) => (
+                <div
+                  key={item.id}
+                  className="border-2 border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl p-2.5 text-center space-y-2 bg-zinc-50/70 dark:bg-zinc-900/50"
+                >
+                  <p className="text-[11px] font-extrabold text-zinc-700 dark:text-zinc-200 leading-tight">
+                    {item.label} *
+                  </p>
+                  {item.preview ? (
+                    <div className="space-y-1.5">
+                      <img
+                        src={item.preview}
+                        alt={item.label}
+                        className="w-full h-24 object-cover rounded-lg border border-zinc-200 dark:border-zinc-700"
+                      />
+                      <label className="block w-full py-1.5 rounded-lg bg-[#111827] text-[#FACC15] text-[11px] font-bold cursor-pointer">
+                        Cambiar / Retomar
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="sr-only"
+                          onChange={(e) => item.onChange(e.target.files?.[0] || null)}
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center h-28 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 cursor-pointer hover:border-[#FACC15] transition gap-1.5 p-2">
+                      <Camera className="w-6 h-6 text-[#DC2626]" />
+                      <span className="text-[11px] font-extrabold text-zinc-700 dark:text-zinc-300">
+                        Tomar o Subir Foto
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="sr-only"
+                        onChange={(e) => item.onChange(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  )}
+                </div>
+              ))}
             </div>
+
+            {!gpsOk || !foto1 || !foto2 ? (
+              <p className="text-[11px] font-bold text-[#DC2626] bg-red-50 dark:bg-red-950/40 px-3 py-2 rounded-lg">
+                {!gpsOk
+                  ? 'GPS requerido: activa la ubicación antes de confirmar.'
+                  : 'Captura ambas fotografías (Foto 1 y Foto 2) para habilitar el cierre.'}
+              </p>
+            ) : null}
 
             <button
               type="submit"
@@ -578,6 +700,15 @@ export default function RutaMovilPage() {
           </form>
         </div>
       )}
+
+      <CamaraScannerModal
+        open={camaraAbierta}
+        onClose={() => setCamaraAbierta(false)}
+        continuo={false}
+        titulo="Escanear Paquete en Ruta"
+        subtitulo="Apunta al código de barras o QR para verificar o confirmar salida a ruta"
+        onScan={handleScanMovil}
+      />
 
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-[#111827] text-zinc-400 border-t border-zinc-800 grid grid-cols-3 text-[11px] font-bold">
         <button

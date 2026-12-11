@@ -1,10 +1,23 @@
-﻿import { useEffect, useState } from 'react';
-import { Package, Truck, CheckCircle, AlertTriangle, Wallet, Navigation, Warehouse } from 'lucide-react';
+﻿import { useCallback, useEffect, useState } from 'react';
+import {
+  Package,
+  Truck,
+  CheckCircle,
+  AlertTriangle,
+  Wallet,
+  Navigation,
+  Warehouse,
+  LayoutDashboard,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { PageHeader, SectionCard } from '../../components/intranet/IntranetUI';
+import MapaFlotaGPS from '../../components/intranet/MapaFlotaGPS';
+import useRealtimeSync from '../../hooks/useRealtimeSync';
 import api from '../../api/axios';
 
 export default function DashboardPage() {
-  const { sedeActiva } = useAuth();
+  const { sedeActiva, setSedeActiva, sedesDisponibles } = useAuth();
+  const [ultimaActualizacion, setUltimaActualizacion] = useState(null);
   const [stats, setStats] = useState({
     ingresados_hoy: 0,
     en_almacen: 0,
@@ -16,16 +29,27 @@ export default function DashboardPage() {
     flota_activa: [],
   });
 
-  useEffect(() => {
+  const cargarResumen = useCallback(() => {
     api
       .get('/dashboard/resumen', { params: { sede: sedeActiva } })
       .then(({ data }) => {
-        if (data.ok) setStats(data.resumen);
+        if (data.ok) {
+          setStats(data.resumen);
+          setUltimaActualizacion(new Date().toISOString());
+        }
       })
       .catch(() => {});
   }, [sedeActiva]);
 
+  useEffect(() => {
+    cargarResumen();
+  }, [cargarResumen]);
+
+  useRealtimeSync(cargarResumen, 10000);
+
   const cajaNeta = Number(stats.recaudacion_efectivo) + Number(stats.recaudacion_digital);
+  const totalEnOperacion = Number(stats.entregados) + Number(stats.en_ruta) + Number(stats.incidencias);
+  const tasaEntrega = totalEnOperacion > 0 ? Math.round((Number(stats.entregados) / totalEnOperacion) * 100) : 0;
 
   const cards = [
     { label: 'Pedidos Hoy', value: stats.ingresados_hoy, icon: Package, accent: 'border-l-[#FACC15]' },
@@ -37,86 +61,103 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-black tracking-tight">
+    <div className="space-y-8">
+      <PageHeader
+        icon={LayoutDashboard}
+        title={
+          <>
             Panel Operativo — Sede: <span className="text-[#EAB308]">{sedeActiva}</span>
-          </h2>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Indicadores en tiempo real, recaudación y monitoreo GPS de flota motorizada
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-xs bg-white dark:bg-[#111827] border border-zinc-200 dark:border-zinc-800 px-3.5 py-2 rounded-xl">
-          <span className="text-zinc-500">Efectivo:</span>
-          <strong className="tabular-nums text-emerald-600">S/ {Number(stats.recaudacion_efectivo).toFixed(2)}</strong>
-          <span className="text-zinc-300">|</span>
-          <span className="text-zinc-500">Yape/Plin:</span>
-          <strong className="tabular-nums text-zinc-900 dark:text-[#FACC15]">S/ {Number(stats.recaudacion_digital).toFixed(2)}</strong>
-        </div>
-      </div>
+          </>
+        }
+        subtitle="Indicadores filtrables por sede, desglose Efectivo vs. Yape/Plin, rendimiento operativo y GPS activo en campo"
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            {sedesDisponibles.length > 1 ? (
+              <div className="flex items-center gap-1 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-zinc-800 p-1 rounded-xl">
+                {sedesDisponibles.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setSedeActiva(s)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                      sedeActiva === s
+                        ? 'bg-[#111827] text-[#FACC15] dark:bg-[#FACC15] dark:text-[#111827]'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+            <div className="flex items-center gap-3 text-xs bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-zinc-800 px-4 py-2.5 rounded-xl shadow-xs">
+              <span className="text-zinc-500 font-semibold">Efectivo:</span>
+              <strong className="tabular-nums text-emerald-600 text-sm">
+                S/ {Number(stats.recaudacion_efectivo).toFixed(2)}
+              </strong>
+              <span className="text-zinc-300 dark:text-zinc-700">|</span>
+              <span className="text-zinc-500 font-semibold">Yape/Plin:</span>
+              <strong className="tabular-nums text-zinc-900 dark:text-[#FACC15] text-sm">
+                S/ {Number(stats.recaudacion_digital).toFixed(2)}
+              </strong>
+            </div>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         {cards.map((c) => {
           const Icon = c.icon;
           return (
             <div
               key={c.label}
-              className={`bg-white dark:bg-[#111827] p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 border-l-4 ${c.accent} shadow-xs`}
+              className={`bg-white dark:bg-[#111827] p-5 rounded-xl border border-[#E2E8F0] dark:border-zinc-800 border-l-4 ${c.accent} shadow-xs`}
             >
-              <div className="flex items-center justify-between text-zinc-400 mb-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wide">{c.label}</span>
+              <div className="flex items-center justify-between text-zinc-400 mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider">{c.label}</span>
                 <Icon className="w-4 h-4" />
               </div>
-              <p className="text-2xl font-black tabular-nums">{c.value}</p>
+              <p className="text-2xl font-black tabular-nums text-zinc-900 dark:text-white">{c.value}</p>
             </div>
           );
         })}
       </div>
 
-      <div className="bg-white dark:bg-[#111827] rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xs p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-extrabold flex items-center gap-2 text-sm">
-            <Navigation className="w-4 h-4 text-[#DC2626]" />
-            Flota Motorizada Activa en Campo
-          </h3>
-          <span className="text-xs text-zinc-400">Última coordenada GPS registrada</span>
-        </div>
-
-        {stats.flota_activa.length === 0 ? (
-          <p className="text-sm text-zinc-500 py-8 text-center bg-zinc-50 dark:bg-zinc-900 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800">
-            No hay motorizados con ruta activa en este momento.
+      {/* Rendimiento Operativo */}
+      <div className="bg-white dark:bg-[#111827] rounded-xl border border-[#E2E8F0] dark:border-zinc-800 p-6 flex flex-wrap items-center justify-between gap-6">
+        <div className="space-y-1">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">Rendimiento Operativo</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">
+            Efectividad de entregas sobre envíos despachados a campo en{' '}
+            <strong className="text-zinc-900 dark:text-white">{sedeActiva}</strong>
           </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {stats.flota_activa.map((m) => (
-              <div
-                key={m.id_motorizado}
-                className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3.5 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-900/40"
-              >
-                <div>
-                  <p className="font-bold text-sm">{m.nombre_completo}</p>
-                  <p className="text-xs text-zinc-500 tabular-nums">
-                    Pedidos activos: <strong>{m.pendientes}</strong>
-                  </p>
-                </div>
-                {m.ultima_latitud && m.ultima_longitud ? (
-                  <a
-                    href={`https://www.google.com/maps?q=${m.ultima_latitud},${m.ultima_longitud}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs bg-[#111827] text-[#FACC15] hover:bg-zinc-800 px-3 py-1.5 rounded-lg font-bold"
-                  >
-                    Ver GPS
-                  </a>
-                ) : (
-                  <span className="text-[11px] text-zinc-400">Sin GPS</span>
-                )}
-              </div>
-            ))}
+        </div>
+        <div className="flex items-center gap-6">
+          <div className="w-44 h-2.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+            <div className="h-full bg-[#FACC15] rounded-full transition-all" style={{ width: `${tasaEntrega}%` }} />
           </div>
-        )}
+          <span className="text-2xl font-black tabular-nums text-zinc-900 dark:text-[#FACC15]">{tasaEntrega}%</span>
+        </div>
       </div>
+
+      <SectionCard
+        title="Flota Motorizada Activa en Campo"
+        icon={Navigation}
+        actions={
+          <span className="text-xs text-zinc-500 font-semibold tabular-nums">
+            Monitoreo GPS en vivo (actualización cada 15s)
+          </span>
+        }
+      >
+        <div className="p-6">
+          <MapaFlotaGPS
+            flota={stats.flota_activa}
+            sedeActiva={sedeActiva}
+            ultimaActualizacion={ultimaActualizacion}
+          />
+        </div>
+      </SectionCard>
     </div>
   );
 }

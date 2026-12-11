@@ -1,7 +1,9 @@
 ﻿const multer = require('multer');
 const path = require('path');
+const jwt = require('jsonwebtoken');
 const { pool } = require('../config/db');
 const { confirmarDescuentoStock, liberarStockReservado } = require('../services/tarifaStockService');
+const { realtimeBus, emitirActualizacion } = require('../services/realtimeBus');
 
 const storageEvidencias = multer.diskStorage({
   destination: (req, file, cb) => cb(null, path.join(__dirname, '../../uploads/evidencias')),
@@ -40,6 +42,7 @@ async function asignarRuta(req, res, next) {
     );
 
     await pool.query(`UPDATE encomiendas SET estado_actual = 'ASIGNADO_RUTA' WHERE id_encomienda = ?`, [id_encomienda]);
+    emitirActualizacion({ tipo: 'RUTA_ASIGNADA', id_encomienda: Number(id_encomienda), id_motorizado: Number(id_motorizado) });
     return res.status(201).json({ ok: true, id_ruta: ins.insertId, message: 'Pedido asignado a motorizado' });
   } catch (error) {
     next(error);
@@ -65,6 +68,7 @@ async function asignarMasivo(req, res, next) {
       await conn.query(`UPDATE encomiendas SET estado_actual = 'ASIGNADO_RUTA' WHERE id_encomienda = ?`, [Number(idEnc)]);
     }
     await conn.commit();
+    emitirActualizacion({ tipo: 'DESPACHO_MASIVO', id_motorizado: Number(id_motorizado), cantidad: ids_encomiendas.length });
     return res.status(201).json({ ok: true, message: `${ids_encomiendas.length} pedidos asignados a ruta` });
   } catch (error) {
     await conn.rollback();
@@ -122,6 +126,7 @@ async function ajustarRutaCaliente(req, res, next) {
     }
 
     await conn.commit();
+    emitirActualizacion({ tipo: 'AJUSTE_RUTA_CALIENTE', accion, id_ruta: id_ruta || null, id_encomienda: id_encomienda || null });
     return res.json({ ok: true, message: 'Ajuste de ruta en caliente aplicado correctamente' });
   } catch (error) {
     await conn.rollback();
@@ -153,7 +158,10 @@ async function listarRutas(req, res, next) {
     const { sede } = req.query;
     let sql = `
       SELECT r.*, e.codigo_interno, e.destinatario_nombre, e.sede_destino, e.sector_entrega,
-             e.estado_actual, e.intentos_visita, u.nombre_completo AS motorizado_nombre
+             e.estado_actual, e.intentos_visita, u.nombre_completo AS motorizado_nombre,
+             (SELECT ec.motivo_incidencia FROM evidencias_campo ec WHERE ec.id_encomienda = e.id_encomienda ORDER BY ec.id_evidencia DESC LIMIT 1) AS ultimo_motivo_campo,
+             (SELECT ec.tipo_cierre FROM evidencias_campo ec WHERE ec.id_encomienda = e.id_encomienda ORDER BY ec.id_evidencia DESC LIMIT 1) AS ultimo_tipo_cierre,
+             (SELECT h.observacion FROM trazabilidad_escaneos h WHERE h.id_encomienda = e.id_encomienda ORDER BY h.id_escaneo DESC LIMIT 1) AS ultima_observacion
       FROM rutas_motorizado r
       INNER JOIN encomiendas e ON e.id_encomienda = r.id_encomienda
       INNER JOIN usuarios u ON u.id_usuario = r.id_motorizado
@@ -263,6 +271,7 @@ async function registrarGastoMovil(req, res, next) {
       ]
     );
 
+    emitirActualizacion({ tipo: 'GASTO_REGISTRADO', id_motorizado: req.user.id_usuario });
     return res.status(201).json({ ok: true, message: 'Gasto registrado para aprobación de Caja/Finanzas' });
   } catch (error) {
     next(error);
@@ -281,6 +290,7 @@ async function actualizarGps(req, res, next) {
        WHERE id_motorizado = ? AND estado_asignacion = 'ACTIVA'`,
       [Number(latitud), Number(longitud), req.user.id_usuario]
     );
+    emitirActualizacion({ tipo: 'GPS_ACTUALIZADO', id_motorizado: req.user.id_usuario });
     return res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -296,6 +306,7 @@ async function registrarLlamada(req, res, next) {
        WHERE id_ruta = ? AND id_motorizado = ?`,
       [id_ruta, req.user.id_usuario]
     );
+    emitirActualizacion({ tipo: 'LLAMADA_REGISTRADA', id_ruta: Number(id_ruta), id_motorizado: req.user.id_usuario });
     return res.json({ ok: true, message: 'Llamada previa registrada en el sistema' });
   } catch (error) {
     next(error);
@@ -420,6 +431,12 @@ async function cerrarPedidoCampo(req, res, next) {
     }
 
     await conn.commit();
+    emitirActualizacion({
+      tipo: tipo_cierre === 'ENTREGA_EXITOSA' ? 'ENTREGA_EXITOSA' : 'INCIDENCIA_CAMPO',
+      id_ruta: ruta.id_ruta,
+      id_encomienda: ruta.id_encomienda,
+      id_motorizado: req.user.id_usuario,
+    });
     return res.json({ ok: true, message: 'Cierre de campo registrado con evidencias geolocalizadas' });
   } catch (error) {
     await conn.rollback();
@@ -427,6 +444,174 @@ async function cerrarPedidoCampo(req, res, next) {
   } finally {
     conn.release();
   }
+}
+
+const ORDEN_ESTADOS = {
+  REGISTRADO: 1,
+  EN_ALMACEN_ORIGEN: 2,
+  EN_TRANSITO_SEDE: 3,
+  EN_ALMACEN_DESTINO: 4,
+  ASIGNADO_RUTA: 5,
+  EN_CAMINO: 6,
+  INCIDENCIA_REPROGRAMADO: 6,
+  ENTREGADO: 7,
+  DEVUELTO_ORIGEN: 8,
+  ANULADO: 9,
+};
+
+async function obtenerHistorialPedido(req, res, next) {
+  try {
+    const idEncomienda = Number(req.params.id_encomienda);
+    const [[pedido]] = await pool.query(
+      `SELECT id_encomienda, codigo_interno, codigo_externo, destinatario_nombre, destinatario_telefono,
+              sede_destino, sector_entrega, direccion_entrega, estado_actual, intentos_visita, creado_en
+       FROM encomiendas WHERE id_encomienda = ? LIMIT 1`,
+      [idEncomienda]
+    );
+    if (!pedido) {
+      return res.status(404).json({ ok: false, message: 'Pedido no encontrado' });
+    }
+    const [historial] = await pool.query(
+      `SELECT etapa, sede_operacion, observacion, fecha_hora
+       FROM trazabilidad_escaneos WHERE id_encomienda = ? ORDER BY fecha_hora ASC`,
+      [idEncomienda]
+    );
+    const [visitas] = await pool.query(
+      `SELECT id_evidencia, tipo_cierre, motivo_incidencia, foto_1_url, foto_2_url,
+              latitud_captura, longitud_captura, fecha_hora
+       FROM evidencias_campo WHERE id_encomienda = ? ORDER BY fecha_hora ASC`,
+      [idEncomienda]
+    );
+    const [rutas] = await pool.query(
+      `SELECT r.id_ruta, r.estado_asignacion, r.motivo_ajuste, r.llamada_previa_realizada, r.hora_llamada_previa,
+              r.fecha_asignacion, u.nombre_completo AS motorizado_nombre
+       FROM rutas_motorizado r
+       INNER JOIN usuarios u ON u.id_usuario = r.id_motorizado
+       WHERE r.id_encomienda = ? ORDER BY r.id_ruta DESC`,
+      [idEncomienda]
+    );
+    return res.json({ ok: true, pedido, historial, visitas, rutas });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function cambiarEstadoPedido(req, res, next) {
+  const conn = await pool.getConnection();
+  try {
+    const { id_encomienda, id_ruta, nuevo_estado, motivo } = req.body;
+    if (!id_encomienda || !nuevo_estado || !motivo || !motivo.trim()) {
+      return res.status(400).json({ ok: false, message: 'Pedido, nuevo estado y motivo son obligatorios' });
+    }
+    if (!ORDEN_ESTADOS[nuevo_estado]) {
+      return res.status(400).json({ ok: false, message: 'Estado destino no válido' });
+    }
+
+    await conn.beginTransaction();
+    const [[enc]] = await conn.query(
+      `SELECT id_encomienda, estado_actual, intentos_visita FROM encomiendas WHERE id_encomienda = ? FOR UPDATE`,
+      [Number(id_encomienda)]
+    );
+    if (!enc) {
+      await conn.rollback();
+      return res.status(404).json({ ok: false, message: 'Pedido no encontrado' });
+    }
+
+    if (['ENTREGADO', 'DEVUELTO_ORIGEN', 'ANULADO'].includes(enc.estado_actual)) {
+      await conn.rollback();
+      return res.status(400).json({
+        ok: false,
+        message: `El pedido ya está en estado final (${enc.estado_actual}) y no puede retroceder.`,
+      });
+    }
+
+    const ordenActual = ORDEN_ESTADOS[enc.estado_actual] || 0;
+    const ordenNuevo = ORDEN_ESTADOS[nuevo_estado];
+    const esReprogramacionDesdeRuta =
+      enc.estado_actual === 'INCIDENCIA_REPROGRAMADO' && ['ASIGNADO_RUTA', 'EN_CAMINO'].includes(nuevo_estado);
+
+    if (ordenNuevo < ordenActual && !esReprogramacionDesdeRuta) {
+      await conn.rollback();
+      return res.status(400).json({
+        ok: false,
+        message: `Bloqueo de retroceso: no se puede pasar de ${enc.estado_actual} a ${nuevo_estado}.`,
+      });
+    }
+
+    let estadoFinal = nuevo_estado;
+    let nuevosIntentos = Number(enc.intentos_visita || 0);
+
+    if (nuevo_estado === 'INCIDENCIA_REPROGRAMADO') {
+      nuevosIntentos += 1;
+      if (nuevosIntentos >= 2) {
+        estadoFinal = 'DEVUELTO_ORIGEN';
+      }
+    }
+
+    await conn.query(
+      `UPDATE encomiendas SET estado_actual = ?, intentos_visita = ? WHERE id_encomienda = ?`,
+      [estadoFinal, nuevosIntentos, Number(id_encomienda)]
+    );
+
+    if (id_ruta) {
+      let estadoRuta = 'ACTIVA';
+      if (estadoFinal === 'ENTREGADO') estadoRuta = 'COMPLETADA';
+      if (['INCIDENCIA_REPROGRAMADO', 'DEVUELTO_ORIGEN', 'ANULADO'].includes(estadoFinal)) estadoRuta = 'FALLIDA';
+      await conn.query(
+        `UPDATE rutas_motorizado SET estado_asignacion = ?, motivo_ajuste = ? WHERE id_ruta = ?`,
+        [estadoRuta, `ESTADO -> ${estadoFinal}: ${motivo.trim()}`, Number(id_ruta)]
+      );
+    }
+
+    if (estadoFinal === 'ENTREGADO') {
+      await confirmarDescuentoStock(conn, Number(id_encomienda));
+    } else if (['DEVUELTO_ORIGEN', 'ANULADO'].includes(estadoFinal)) {
+      await liberarStockReservado(conn, Number(id_encomienda));
+    }
+
+    await conn.commit();
+    emitirActualizacion({ tipo: 'ESTADO_PEDIDO_ACTUALIZADO', id_encomienda: Number(id_encomienda), estado: estadoFinal });
+    return res.json({ ok: true, estado_actual: estadoFinal, message: `Estado actualizado a ${estadoFinal}` });
+  } catch (error) {
+    await conn.rollback();
+    next(error);
+  } finally {
+    conn.release();
+  }
+}
+
+function streamEventos(req, res) {
+  const token = req.query.token || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) {
+    return res.status(401).json({ ok: false, message: 'Token requerido para eventos en tiempo real' });
+  }
+  try {
+    jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return res.status(401).json({ ok: false, message: 'Token inválido' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, timestamp: new Date().toISOString() })}\n\n`);
+
+  const onUpdate = (payload) => {
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  realtimeBus.on('actualizacion', onUpdate);
+  const keepAlive = setInterval(() => {
+    res.write(': ping\n\n');
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    realtimeBus.off('actualizacion', onUpdate);
+  });
 }
 
 module.exports = {
@@ -443,4 +628,7 @@ module.exports = {
   actualizarGps,
   registrarLlamada,
   cerrarPedidoCampo,
+  obtenerHistorialPedido,
+  cambiarEstadoPedido,
+  streamEventos,
 };

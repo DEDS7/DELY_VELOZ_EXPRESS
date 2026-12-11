@@ -26,15 +26,19 @@ async function getResumen(req, res, next) {
        WHERE DATE(fecha_movimiento) = CURDATE()`
     );
 
+    const filtroFlotaSede = sede !== 'TODAS' ? ' AND u.sede_asignada = ?' : '';
     const [flotaActiva] = await pool.query(
       `SELECT u.id_usuario AS id_motorizado, u.nombre_completo,
+              u.sede_asignada AS sede,
               COUNT(r.id_ruta) AS pendientes,
               MAX(r.ultima_latitud) AS ultima_latitud,
-              MAX(r.ultima_longitud) AS ultima_longitud
+              MAX(r.ultima_longitud) AS ultima_longitud,
+              MAX(r.fecha_asignacion) AS actualizado_en
        FROM rutas_motorizado r
        INNER JOIN usuarios u ON u.id_usuario = r.id_motorizado
-       WHERE r.estado_asignacion = 'ACTIVA'
-       GROUP BY u.id_usuario, u.nombre_completo`
+       WHERE r.estado_asignacion = 'ACTIVA' ${filtroFlotaSede}
+       GROUP BY u.id_usuario, u.nombre_completo, u.sede_asignada`,
+      paramsSede
     );
 
     return res.json({
